@@ -81,7 +81,9 @@ class JoystickRoles(commands.Cog):
         self.config = Config.get_conf(self, identifier=0x4A535252, force_registration=True)
         self.config.register_global(client_id=None, client_secret=None, redirect_uri=DEFAULT_REDIRECT_URI)
         self.config.register_guild(
-            installation=None,  # {access_token, refresh_token, expires_at}
+            # Must default to a dict, not None: Red's Config.all() crashes when saved data is a dict
+            # but the registered default is None. Empty dict = not connected.
+            installation={},  # {access_token, refresh_token, expires_at}
             channel_id=None,
             channel_name=None,
             tier_roles={},  # normalised tier -> role id
@@ -535,7 +537,7 @@ class JoystickRoles(commands.Cog):
         creds = await self.config.all()
         if installation and creds["client_id"]:
             await revoke(self.session, creds["client_id"], creds["client_secret"], installation["refresh_token"])
-        await conf.installation.set(None)
+        await conf.installation.set({})
         await conf.channel_id.set(None)
         await conf.channel_name.set(None)
         await ctx.send("Disconnected. Existing roles are untouched until you reconnect.")
