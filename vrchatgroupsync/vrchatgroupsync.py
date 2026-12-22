@@ -268,6 +268,67 @@ class VRChatClient:
         return role_ids
 
 
+class SetAccountModal(discord.ui.Modal, title="VRChat service account"):
+    username = discord.ui.TextInput(
+        label="VRChat username or email",
+        max_length=100,
+    )
+    password = discord.ui.TextInput(
+        label="VRChat password",
+        max_length=200,
+    )
+
+    def __init__(self, cog: "VRChatGroupSync", source_message: Optional[discord.Message]):
+        super().__init__()
+        self.cog = cog
+        self.source_message = source_message
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not await self.cog.bot.is_owner(interaction.user):
+            await interaction.response.send_message(
+                "Only the bot owner can set the VRChat service account.", ephemeral=True
+            )
+            return
+        username = str(self.username.value or "").strip()
+        password = str(self.password.value or "")
+        if not username or not password:
+            await interaction.response.send_message(
+                "Username and password cannot be empty.", ephemeral=True
+            )
+            return
+
+        await self.cog.set_service_account(username, password)
+        await interaction.response.send_message(
+            "Saved the VRChat service account. Run `login` in a DM with the bot to sign in. "
+            "Use a dedicated VRChat account and give it the Assign Roles permission in your group.",
+            ephemeral=True,
+        )
+        if self.source_message is not None:
+            try:
+                await self.source_message.delete()
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+
+class SetAccountView(discord.ui.View):
+    def __init__(self, cog: "VRChatGroupSync"):
+        super().__init__(timeout=300)
+        self.cog = cog
+
+    @discord.ui.button(label="Set VRChat account", style=discord.ButtonStyle.primary)
+    async def open_form(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        if not await self.cog.bot.is_owner(interaction.user):
+            await interaction.response.send_message(
+                "Only the bot owner can set the VRChat service account.", ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(
+            SetAccountModal(self.cog, interaction.message)
+        )
+
+
 class VRChatGroupSync(commands.Cog):
     """Link Discord users to VRChat and sync Discord roles to VRChat group roles."""
 
@@ -324,6 +385,14 @@ class VRChatGroupSync(commands.Cog):
     async def _persist_cookies(self) -> None:
         if self.client is not None:
             await self.config.cookies.set(dict(self.client.cookies))
+
+    async def set_service_account(self, username: str, password: str) -> None:
+        await self.config.service_username.set(username)
+        await self.config.service_password.set(password)
+        await self.config.cookies.set({})
+        await self.config.twofa_methods.set([])
+        await self.config.service_user_id.set(None)
+        await self.config.service_display_name.set(None)
 
     async def _vr_get_user(self, user_id: str) -> Dict[str, Any]:
         client = await self._require_login()
@@ -830,29 +899,32 @@ class VRChatGroupSync(commands.Cog):
     @vrchatsync.command(name="setaccount")
     @commands.is_owner()
     async def setaccount(
-        self, ctx: commands.Context, username: str, password: str
+        self,
+        ctx: commands.Context,
+        username: Optional[str] = None,
+        password: Optional[str] = None,
     ) -> None:
-        """Set the VRChat service account (username and password)."""
-        delete_failed = False
-        try:
-            await ctx.message.delete()
-        except (discord.Forbidden, discord.HTTPException):
-            delete_failed = True
+        """Set the VRChat service account in a private form. The password is never posted in chat."""
+        if username is not None or password is not None:
+            delete_failed = False
+            try:
+                await ctx.message.delete()
+            except (discord.Forbidden, discord.HTTPException):
+                delete_failed = True
+            message = (
+                "Do not type the VRChat password in chat. Nothing was saved. "
+                "Run `setaccount` with no arguments and use the private form."
+            )
+            if delete_failed:
+                message += " I could not delete your message, so delete it now."
+            await ctx.send(message)
+            return
 
-        await self.config.service_username.set(username)
-        await self.config.service_password.set(password)
-        await self.config.cookies.set({})
-        await self.config.twofa_methods.set([])
-        await self.config.service_user_id.set(None)
-        await self.config.service_display_name.set(None)
-
-        message = (
-            "Saved the VRChat service account. Run `login` to sign in. "
-            "Use a dedicated VRChat account and give it the Assign Roles permission in your group."
+        await ctx.send(
+            "Click the button to open a private form for the VRChat service account. "
+            "The password is typed in the form and is not posted in chat.",
+            view=SetAccountView(self),
         )
-        if delete_failed:
-            message += " I could not delete your message, so please delete it yourself to hide the password."
-        await ctx.send(message)
 
     @vrchatsync.command(name="login")
     @commands.is_owner()
@@ -862,7 +934,7 @@ class VRChatGroupSync(commands.Cog):
         password = await self.config.service_password()
         if not username or not password:
             await ctx.send(
-                "No VRChat service account is set. Run `setaccount <username> <password>` first."
+                "No VRChat service account is set. Run `setaccount` first to open the private form."
             )
             return
 
