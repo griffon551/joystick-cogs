@@ -1,0 +1,26 @@
+name: Patch setaccount DM behavior
+
+on:
+  push:
+    paths:
+      - .github/workflows/patch-setaccount.yml
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch and push
+        run: |
+          python3 .github/patch_setaccount.py
+          rm -f .github/patch_setaccount.py .github/workflows/patch-setaccount.yml
+          git config user.name "Griffon551"
+          git config user.email "josh1quinn1@gmail.com"
+          git add -A
+          git commit -m "Send the VRChat account form by DM when setaccount is used in a server"
+          git push
