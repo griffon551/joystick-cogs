@@ -557,8 +557,25 @@ class JoystickRoles(commands.Cog):
             f"Last sync: {runtime.last_reconcile_note if runtime else 'n/a'}",
             f"Linked members: {len(data['links'])}",
             f"Known subscribers: {len(data['subs'])}",
-            f"Tier mappings: {len(data['tier_roles'])}",
         ]
+
+        def role_label(role_id: Optional[int]) -> str:
+            if not role_id:
+                return "none"
+            role = ctx.guild.get_role(role_id)
+            if role is None:
+                return f"(deleted role {role_id})"
+            return role.name if role.is_assignable() else f"{role.name}  (!) I can't assign this role"
+
+        lines.append("")
+        lines.append(f"Base role (all subscribers): {role_label(data['base_role'])}")
+        lines.append(f"Default role (unknown tier): {role_label(data['default_role'])}")
+        if data["tier_roles"]:
+            lines.append("Tier roles:")
+            for tier, role_id in sorted(data["tier_roles"].items()):
+                lines.append(f"  {tier} -> {role_label(role_id)}")
+        else:
+            lines.append("Tier roles: none set")
         if runtime and runtime.state == "auth_failed":
             lines.append(f"!! Authorisation lost. Run `{ctx.clean_prefix}joystick connect` again.")
         await ctx.send(box("\n".join(lines)))
