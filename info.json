@@ -1,7 +1,7 @@
 {
-  "author": ["YourName"],
-  "description": "Red-DiscordBot cogs for Joystick.tv integrations.",
-  "install_msg": "Repo added. Install the cog with `[p]cog install <repo-name> joystickroles`.",
-  "short": "Joystick.tv cogs for Red-DiscordBot",
-  "tags": ["joystick", "streaming"]
+  "author": ["griffon551"],
+  "description": "Red-DiscordBot cogs for Joystick.tv and VRChat group role sync.",
+  "install_msg": "Repo added. Install a cog with `[p]cog install <repo-name> joystickroles` or `[p]cog install <repo-name> vrchatgroupsync`.",
+  "short": "Joystick.tv and VRChat cogs for Red-DiscordBot",
+  "tags": ["joystick", "streaming", "vrchat", "roles"]
 }
