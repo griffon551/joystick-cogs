@@ -1,6 +1,6 @@
 # VRChatGroupSync: VRChat account links and group roles for Red-DiscordBot
 
-Links Discord users to VRChat accounts and adds or removes VRChat group roles based on mapped Discord roles. It also checks the VRChat **Verified 18+** badge, can require it for a mapping, and logs links and role changes to a channel.
+Links Discord users to VRChat accounts and adds or removes VRChat group roles based on mapped Discord roles. It also checks the VRChat **Verified 18+** badge, can give a Discord 18+ role when the badge is shown, can require it for a mapping, and logs links and role changes to a channel.
 
 This cog is separate from other VRChat linking cogs. It keeps its own links, mappings, and VRChat service account. You can run it next to another linking cog.
 
@@ -8,7 +8,7 @@ This cog is separate from other VRChat linking cogs. It keeps its own links, map
 
 * **Account links**: a user gives their VRChat user ID, puts a one-time code in their VRChat profile bio, and confirms. The bot checks the bio and saves the link.
 * **Role sync**: server admins map a Discord role to a VRChat group and role. The bot adds or removes the VRChat role when the Discord role changes. It also syncs on demand and after linking.
-* **18+ check**: the bot checks the VRChat profile field `ageVerificationStatus` for exactly `"18+"`. This is the **Verified 18+** badge. Age verification alone (`ageVerified`) does not pass.
+* **18+ check**: the bot checks the VRChat profile field `ageVerificationStatus` for exactly `"18+"`. This is the **Verified 18+** badge. Age verification alone (`ageVerified`) does not pass. When the badge is shown, the bot can give a linked member a chosen Discord 18+ role. When the badge is not shown, the bot removes that Discord role.
 * **Logs**: links, unlinks, role additions, and role removals can go to a log channel. Role removal logs confirm when VRChat no longer lists the role.
 * **Automatic sync**: when a Discord role changes, the bot updates the linked VRChat account.
 
@@ -34,6 +34,7 @@ This cog is separate from other VRChat linking cogs. It keeps its own links, map
 
 1. In the Discord Developer Portal, enable **Server Members Intent** and **Message Content Intent** for the bot.
 2. Give the bot **Send Messages** and **Embed Links** in the log channel you plan to use.
+3. To manage the Discord 18+ role, give the bot **Manage Roles** and move its role above the 18+ role in Server Settings > Roles.
 
 ## Prepare the VRChat service account
 
@@ -60,8 +61,9 @@ The password is stored in Redbot's config in plain text, like other Red secrets.
    `[p]vrchatsync roles add @DiscordRole <grp_id> <grol_id>`
    Add `true` at the end to require the **Verified 18+** badge.
 3. Check your mappings: `[p]vrchatsync roles list`
-4. Set the log channel: `[p]vrchatsync setlogchannel #logs`
-5. Apply roles to linked users now: `[p]vrchatsync sync`
+4. Optional: set the Discord 18+ role: `[p]vrchatsync setagerole @18Plus`
+5. Set the log channel: `[p]vrchatsync setlogchannel #logs`
+6. Apply roles to linked users now: `[p]vrchatsync sync`
 
 After this, the bot syncs roles by itself when a Discord role changes.
 
@@ -70,8 +72,8 @@ After this, the bot syncs roles by itself when a Discord role changes.
 1. `[p]vrchatsync link <usr_id>` using the user's VRChat user ID.
 2. Put the code in the VRChat profile bio and save it.
 3. `[p]vrchatsync confirm`
-4. The bot checks the 18+ badge and syncs roles right away.
-5. `[p]vrchatsync agecheck` checks the 18+ badge again later.
+4. The bot checks the 18+ badge, updates the Discord 18+ role if one is set, and syncs roles right away.
+5. `[p]vrchatsync agecheck` checks the 18+ badge again later and updates the Discord 18+ role.
 6. `[p]vrchatsync unlink` removes the link. It does not remove VRChat roles.
 
 ## Log channel
@@ -83,7 +85,8 @@ Logs include:
 * Account linked: Discord user, VRChat name and ID, and 18+ badge status.
 * Account unlinked: the same details.
 * VRChat roles added or removed: Discord user, VRChat account, group, role name and ID. Each removed role says **confirmed removed from the group** when the VRChat response no longer lists that role. If VRChat returns no role list, the log says the change is not confirmed.
-* Errors from VRChat.
+* Discord 18+ role added or removed when the badge check changes it.
+* Errors from VRChat or Discord.
 
 Link logs go to every server where the user is a member and a log channel is set. Role logs go to the server where the role changed.
 
@@ -93,7 +96,13 @@ The check passes only when `ageVerificationStatus` is exactly `"18+"`. The old `
 
 VRChat shows 18+ to other users only when the user chooses to display the Verified 18+ badge. A hidden badge, or age verification alone, counts as not 18+.
 
-For an 18+-only mapping, the bot only adds the VRChat role when the user has the Discord role **and** shows the 18+ badge. It removes the role when the badge is not shown. The badge status is saved on the link and refreshed on link, `sync`, and role changes. Users can show or hide the badge in VRChat at any time, so run `agecheck` or `sync` to refresh it.
+To set the Discord 18+ role, run `[p]vrchatsync setagerole @YourRole`. Run it with no role to turn this off. The bot needs **Manage Roles**, and its role must be above the 18+ role in Server Settings > Roles.
+
+When the linked VRChat account shows the Verified 18+ badge, the bot adds the Discord 18+ role to the member. When the badge is not shown, the bot removes the Discord role. This happens on link, `agecheck`, `sync`, and role updates.
+
+For an 18+-only VRChat mapping, the bot only adds the VRChat group role when the user has the Discord role **and** shows the 18+ badge. It removes the VRChat role when the badge is not shown.
+
+The badge status is saved on the link and refreshed on link, `sync`, `agecheck`, and role changes. Users can show or hide the badge in VRChat at any time, so run `agecheck` or `sync` to refresh it.
 
 ## Commands
 
@@ -102,20 +111,22 @@ For an 18+-only mapping, the bot only adds the VRChat role when the user has the
 | `vrchatsync setaccount <username> <password>` | bot owner | Store the VRChat service account |
 | `vrchatsync login` / `verify <code>` / `logout` / `status` | bot owner | Sign in, verify 2FA, sign out, or check the account |
 | `vrchatsync link <usr_id>` / `confirm` / `unlink` | anyone | Link or unlink your VRChat account |
-| `vrchatsync agecheck [member]` | anyone (self); admins (other members) | Check the Verified 18+ badge |
+| `vrchatsync agecheck [member]` | anyone (self); admins (other members) | Check the Verified 18+ badge and update the Discord 18+ role |
 | `vrchatsync roles add <discord_role> <grp_id> <grol_id> [true]` | admin | Add or update a role mapping. `true` requires the 18+ badge |
 | `vrchatsync roles remove <discord_role> <grp_id> <grol_id>` | admin | Remove a mapping |
 | `vrchatsync roles list` | admin | List mappings |
 | `vrchatsync grouproles <grp_id>` | admin | List VRChat group roles and IDs |
+| `vrchatsync setagerole [@role]` | admin | Set or clear the Discord 18+ role given when the VRChat 18+ badge is shown |
 | `vrchatsync setlogchannel [#channel]` | admin | Set or clear the log channel |
-| `vrchatsync sync [member]` | admin | Sync one linked member or all linked members |
+| `vrchatsync sync [member]` | admin | Sync VRChat roles and the Discord 18+ role for linked members |
 
 ## Notes and limits
 
 * VRChat has no official public login for third-party bots. This cog uses the community VRChat API with a service account. The API is unofficial and can change.
 * The cog cannot add users to a VRChat group. Linked users must already be group members.
 * The bot does not take VRChat roles back when a user unlinks, unless a mapped Discord role changes.
+* The bot removes the Discord 18+ role when the badge is hidden or not shown. Members who hide the badge are treated as not 18+.
 
 ## What has not been tested
 
-The cog compiles and imports in Redbot 3.5.26 with 17 commands. It has not been tested live against Discord or VRChat. Expect to fix small things on first run.
+The cog compiles and imports in Redbot 3.5.26 with 18 commands. It has not been tested live against Discord or VRChat. Expect to fix small things on first run.
