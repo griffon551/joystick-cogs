@@ -164,37 +164,46 @@ def plan_roles(
     tier_roles: Mapping[str, int],
     default_role: Optional[int],
     current_role_ids: Iterable[int],
+    base_role: Optional[int] = None,
 ) -> RolePlan:
     """Decide which managed roles to add/remove for one member.
 
-    * Only roles this cog manages (mapped tier roles + default role) are ever touched.
+    * Only roles this cog manages (base role + mapped tier roles + default role) are ever touched.
     * Not a subscriber -> every managed role they hold is removed.
-    * Subscriber with a mapped tier -> that tier's role (and no other managed role).
-    * Subscriber with unknown/unmapped tier -> default role if set.
-    * Subscriber we cannot place at all (unmapped tier, no default) -> left unchanged,
-      never stripped.
+    * Subscriber -> the base role (if set, every subscriber gets it) plus their tier role.
+      Tier role = the mapped role for their tier, else the default role if set.
+    * If the tier part can't be placed (unmapped tier, no default role) we only add the base
+      role and never strip anything: removing a role we can't justify is worse than keeping it.
     """
     current: Set[int] = set(current_role_ids)
     managed: Set[int] = {int(r) for r in tier_roles.values()}
     if default_role:
         managed.add(int(default_role))
+    if base_role:
+        managed.add(int(base_role))
 
     if not is_subscriber:
         return RolePlan(frozenset(), frozenset(managed & current), None)
 
-    target: Optional[int] = None
+    tier_target: Optional[int] = None
     if tier is not None and tier in tier_roles:
-        target = int(tier_roles[tier])
+        tier_target = int(tier_roles[tier])
     elif default_role:
-        target = int(default_role)
+        tier_target = int(default_role)
 
-    if target is None:
-        return RolePlan(frozenset(), frozenset(), None)
+    wanted: Set[int] = set()
+    if base_role:
+        wanted.add(int(base_role))
+    if tier_target is not None:
+        wanted.add(tier_target)
+
+    if tier_target is None:
+        return RolePlan(frozenset(wanted - current), frozenset(), int(base_role) if base_role else None)
 
     return RolePlan(
-        add=frozenset({target} - current),
-        remove=frozenset((managed & current) - {target}),
-        target=target,
+        add=frozenset(wanted - current),
+        remove=frozenset((managed & current) - wanted),
+        target=tier_target,
     )
 
 
