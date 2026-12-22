@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import secrets
 import time
+import traceback
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Deque, Dict, List, Optional
@@ -510,7 +512,12 @@ class JoystickRoles(commands.Cog):
             return
         except Exception as exc:
             log.exception("joystick authcode failed")
-            await ctx.send(f"Couldn't finish connecting ({type(exc).__name__}: {exc}). The full details are in the bot's log.")
+            frames = traceback.extract_tb(exc.__traceback__)[-4:]
+            where = "\n".join(f"{os.path.basename(f.filename)}:{f.lineno} in {f.name}: {f.line}" for f in reversed(frames))
+            await ctx.send(
+                f"Couldn't finish connecting ({type(exc).__name__}: {exc}). The full details are in the bot's log.\n"
+                + box(where)
+            )
             return
 
         await ctx.send(
