@@ -62,9 +62,19 @@ Put the bot's role **above** every role it manages (Server Settings > Roles), an
 | `joystick status` | admin | Gateway state, counts, last sync result |
 | `joystick sync` | admin | Re-check everyone now (also forces past the empty-list guard) |
 | `joystick debug` | admin | Show raw recent subscription payloads (see below) |
+| `joystick logchannel [#channel]` | admin | Post subscriber count and role changes in a channel (omit to turn off) |
 | `joystick replies on/off` | admin | Bot's "linked!" reply in Joystick chat |
 | `joystick unlinkuser <member>` | admin | Remove someone's link and roles |
 | `joystick link` / `unlink` / `whoami` | anyone | Manage your own link |
+
+## Log channel
+
+Optional. Run `[p]joystick logchannel #your-channel` (the bot needs Send Messages there). The cog then posts:
+
+* Subscriber count changes, with the new or expired usernames (from events and from the 30-minute sync).
+* Role changes for linked members: which roles were added or removed, and why (subscribe, tier change, expiry, or unlink).
+
+Run `[p]joystick logchannel` with no channel to turn the notices off.
 
 ## Things to verify first (important)
 
@@ -85,7 +95,7 @@ Put the bot's role **above** every role it manages (Server Settings > Roles), an
 cd tests && python -m unittest test_util test_cog test_api_gateway
 ```
 
-68 tests: pure logic, the cog's event/link/role/sync behaviour (with fake Discord objects), and the OAuth client and gateway against an in-process mock of Joystick (token rotation, concurrent 401s, 4401 handling, reconnects, stale sockets, pagination failures).
+73 tests: pure logic, the cog's event/link/role/sync behaviour (with fake Discord objects), and the OAuth client and gateway against an in-process mock of Joystick (token rotation, concurrent 401s, 4401 handling, reconnects, stale sockets, pagination failures).
 
 ## What has *not* been tested
 

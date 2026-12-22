@@ -16,8 +16,9 @@ GOLD, SILVER, DEFAULT, OTHER = 10, 20, 30, 99
 
 
 class FakeRole:
-    def __init__(self, rid, assignable=True):
+    def __init__(self, rid, assignable=True, name=None):
         self.id, self._assignable = rid, assignable
+        self.name = name or f"role-{rid}"
 
     def is_assignable(self):
         return self._assignable
@@ -26,6 +27,7 @@ class FakeRole:
 class FakeMember:
     def __init__(self, uid, roles):
         self.id, self.roles = uid, list(roles)
+        self.display_name = f"member-{uid}"
 
     async def add_roles(self, *roles, reason=None):
         self.roles.extend(r for r in roles if r not in self.roles)
@@ -60,15 +62,26 @@ class FakeUser:
         self.dms.append(text)
 
 
+class FakeLogChannel:
+    def __init__(self):
+        self.messages = []
+
+    async def send(self, text, **kwargs):
+        self.messages.append(text)
+
+
 class FakeBot:
     def __init__(self, guild):
-        self.guild, self.users = guild, {}
+        self.guild, self.users, self.channels = guild, {}, {}
 
     def get_guild(self, gid):
         return self.guild if gid == self.guild.id else None
 
     def get_user(self, uid):
         return self.users.get(uid)
+
+    def get_channel(self, cid):
+        return self.channels.get(cid)
 
 
 class FakeInstallation:
@@ -98,7 +111,12 @@ def chat_event(username, text="hi", subscriber=False, subscription=None):
 
 class CogTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        roles = [FakeRole(r) for r in (GOLD, SILVER, DEFAULT, OTHER)]
+        roles = [
+            FakeRole(GOLD, name="Gold"),
+            FakeRole(SILVER, name="Silver"),
+            FakeRole(DEFAULT, name="Subscriber"),
+            FakeRole(OTHER, name="Other"),
+        ]
         self.guild = FakeGuild(1, roles)
         self.bot = FakeBot(self.guild)
         self.cog = JoystickRoles(self.bot)
@@ -109,6 +127,9 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
         self.cog._runtimes[1] = SimpleNamespace(
             guild_id=1, installation=self.inst, wake=asyncio.Event(), state="subscribed", last_reconcile=None, last_reconcile_note="never"
         )
+        self.log = FakeLogChannel()
+        self.bot.channels[777] = self.log
+        await self.conf.log_channel.set(777)
         self.alice = FakeMember(111, [self.guild.roles[OTHER]])
         self.guild.members[111] = self.alice
         await self.link(111, "alice")
@@ -320,6 +341,38 @@ class CogTests(unittest.IsolatedAsyncioTestCase):
         for i in range(50):
             await self.event("subscribed", {"username": f"u{i}", "tier": "gold"})
         self.assertLessEqual(len(self.cog._debug[1]), 20)
+
+    # ------------------------------------------------------------------ log channel
+
+    async def test_log_channel_reports_new_subscriber_and_count(self):
+        await self.event("subscribed", {"username": "alice", "tier": "gold"})
+        self.assertTrue(any("Subscriber count: 0 -> 1" in m and "alice" in m for m in self.log.messages), self.log.messages)
+
+    async def test_log_channel_reports_role_additions_and_removals(self):
+        await self.event("subscribed", {"username": "alice", "tier": "silver"})
+        self.assertTrue(any("added Silver" in m and "alice" in m for m in self.log.messages), self.log.messages)
+        self.log.messages.clear()
+        await self.event("subscribed", {"username": "alice", "tier": "gold"})
+        self.assertTrue(any("added Gold" in m and "removed Silver" in m for m in self.log.messages), self.log.messages)
+
+    async def test_log_channel_reports_expired_subscriber(self):
+        await self.event("subscribed", {"username": "alice", "tier": "gold"})
+        self.log.messages.clear()
+        self.inst.subscribers = set()
+        await self.cog._reconcile(1, force=True)
+        self.assertTrue(any("Subscriber count: 1 -> 0" in m and "alice" in m for m in self.log.messages), self.log.messages)
+        self.assertTrue(any("removed Gold" in m for m in self.log.messages), self.log.messages)
+
+    async def test_log_channel_reports_roles_removed_on_unlink(self):
+        await self.event("subscribed", {"username": "alice", "tier": "gold"})
+        self.log.messages.clear()
+        await self.cog._unlink(self.guild, self.alice)
+        self.assertTrue(any("removed Gold" in m for m in self.log.messages), self.log.messages)
+
+    async def test_no_log_channel_means_no_messages(self):
+        await self.conf.log_channel.set(None)
+        await self.event("subscribed", {"username": "alice", "tier": "gold"})
+        self.assertEqual(self.log.messages, [])
 
 
 if __name__ == "__main__":

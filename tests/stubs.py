@@ -138,7 +138,7 @@ def install():
         def none():
             return None
 
-    for name in ("Guild", "Member", "Role"):
+    for name in ("Guild", "Member", "Role", "TextChannel"):
         setattr(discord, name, type(name, (), {}))
     discord.HTTPException = HTTPException
     discord.AllowedMentions = AllowedMentions
