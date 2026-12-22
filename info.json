@@ -1,0 +1,7 @@
+{
+  "author": ["YourName"],
+  "description": "Red-DiscordBot cogs for Joystick.tv integrations.",
+  "install_msg": "Repo added. Install the cog with `[p]cog install <repo-name> joystickroles`.",
+  "short": "Joystick.tv cogs for Red-DiscordBot",
+  "tags": ["joystick", "streaming"]
+}

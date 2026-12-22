@@ -1,0 +1,15 @@
+{
+  "author": ["YourName"],
+  "name": "JoystickRoles",
+  "short": "Give Discord roles to Joystick.tv subscribers, per subscription tier.",
+  "description": "Connects a Joystick.tv channel to your server through the Joystick bot API. Members prove who they are by typing a one-time code in the streamer's Joystick chat, and are then given a Discord role matching their subscription tier. Roles are removed again when the subscription ends.",
+  "end_user_data_statement": "Stores the Discord user ID of members who link their account, together with their Joystick.tv username, per server. Also stores the server's Joystick authorisation tokens. Members can remove their link with the unlink command.",
+  "install_msg": "Thanks for installing JoystickRoles! The bot owner runs `[p]joystickset app` once, then a server admin runs `[p]joystick connect`. See the README for the full setup.",
+  "min_bot_version": "3.5.0",
+  "min_python_version": [3, 10, 0],
+  "requirements": ["aiohttp"],
+  "tags": ["joystick", "subscriber", "roles", "streaming"],
+  "hidden": false,
+  "disabled": false,
+  "type": "COG"
+}
