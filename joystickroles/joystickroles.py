@@ -93,6 +93,7 @@ class JoystickRoles(commands.Cog):
             subs={},  # joystick username -> {"tier": str|None, "ts": int}
             seen_tiers=[],  # every tier value observed, to help the admin map them
             chat_replies=True,
+            log_channel=None,  # channel id for subscriber count and role change notices
         )
         self.session: Optional[aiohttp.ClientSession] = None
         self._runtimes: Dict[int, GuildRuntime] = {}
@@ -235,16 +236,22 @@ class JoystickRoles(commands.Cog):
             return  # nothing new; avoid touching config/Discord on every chat line
         conf = self.config.guild_from_id(guild_id)
         async with conf.subs() as subs:
+            before = len(subs)
+            is_new = username not in subs
             entry = subs.get(username) or {"tier": None, "ts": int(time.time())}
             if tier is not None:
                 entry["tier"] = tier
             subs[username] = entry
             effective = entry["tier"]
+            after = len(subs)
         if tier is not None:
             async with conf.seen_tiers() as seen:
                 if tier not in seen:
                     seen.append(tier)
         self._seen_cache[key] = effective
+        if is_new:
+            tier_note = f" (tier {effective})" if effective else ""
+            await self._log_event(guild_id, f"Subscriber count: {before} -> {after}. New subscriber: **{username}**{tier_note}.")
         await self._apply_username(guild_id, username)
 
     # ================================================================== role syncing
@@ -296,6 +303,8 @@ class JoystickRoles(commands.Cog):
                 await member.remove_roles(*to_remove, reason="Joystick subscription changed or ended")
         except discord.HTTPException as exc:
             log.warning("Could not update roles for %s in %s: %s", member, guild.id, exc)
+            return
+        await self._log_role_change(guild.id, member, username, to_add, to_remove)
 
     async def _sync_all_linked(self, guild_id: int) -> None:
         guild = self.bot.get_guild(guild_id)
@@ -336,11 +345,19 @@ class JoystickRoles(commands.Cog):
                 log.warning("Guild %s: %s", guild_id, note)
                 runtime.last_reconcile_note = note
                 return note
+            before = len(subs)
             new_state, added, expired = merge_subscribers(subs, current, int(time.time()))
             subs.clear()
             subs.update(new_state)
         for name in expired:
             self._seen_cache.pop((guild_id, name), None)
+        if before != len(new_state):
+            parts = [f"Subscriber count: {before} -> {len(new_state)}."]
+            if added:
+                parts.append("Added: " + humanize_list(sorted(added)) + ".")
+            if expired:
+                parts.append("Expired: " + humanize_list(sorted(expired)) + ".")
+            await self._log_event(guild_id, " ".join(parts))
 
         await self._sync_all_linked(guild_id)
         runtime.last_reconcile = time.time()
@@ -362,6 +379,41 @@ class JoystickRoles(commands.Cog):
                 await asyncio.sleep(RECONCILE_MIN_GAP_SECONDS)
         except asyncio.CancelledError:
             raise
+
+    # ================================================================== logging
+
+    async def _log_event(self, guild_id: int, text: str) -> None:
+        """Post a notice to the guild's log channel, if one is set."""
+        channel_id = await self.config.guild_from_id(guild_id).log_channel()
+        if not channel_id:
+            return
+        channel = self.bot.get_channel(channel_id)
+        if channel is None:
+            log.warning("Guild %s: log channel %s was not found", guild_id, channel_id)
+            return
+        try:
+            await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException as exc:
+            log.warning("Could not post to log channel in guild %s: %s", guild_id, exc)
+
+    async def _log_role_change(
+        self,
+        guild_id: int,
+        member: discord.Member,
+        username: Optional[str],
+        added: List[discord.Role],
+        removed: List[discord.Role],
+    ) -> None:
+        if not added and not removed:
+            return
+        parts = []
+        if added:
+            parts.append("added " + humanize_list([r.name for r in added]))
+        if removed:
+            parts.append("removed " + humanize_list([r.name for r in removed]))
+        who = f"**{username}**" if username else "Unlinked member"
+        name = getattr(member, "display_name", None) or str(member.id)
+        await self._log_event(guild_id, f"Roles for {who} ({name}, <@{member.id}>): " + "; ".join(parts) + ".")
 
     # ================================================================== linking
 
@@ -576,9 +628,11 @@ class JoystickRoles(commands.Cog):
                 lines.append(f"  {tier} -> {role_label(role_id)}")
         else:
             lines.append("Tier roles: none set")
+        log_channel = ctx.guild.get_channel(data["log_channel"]) if data["log_channel"] else None
+        lines.append(f"Log channel: {log_channel.mention if log_channel else ('(missing channel)' if data['log_channel'] else 'none')}")
         if runtime and runtime.state == "auth_failed":
             lines.append(f"!! Authorisation lost. Run `{ctx.clean_prefix}joystick connect` again.")
-        await ctx.send(box("\n".join(lines)))
+        await ctx.send(box("\n".join(lines)), allowed_mentions=discord.AllowedMentions.none())
 
     @joystick.command(name="sync")
     @commands.admin_or_permissions(manage_guild=True)
@@ -598,6 +652,20 @@ class JoystickRoles(commands.Cog):
             return
         for page in pagify("\n\n".join(buffer), delims=["\n"], page_length=1800):
             await ctx.send(box(page, lang="json"))
+
+    @joystick.command(name="logchannel")
+    @commands.admin_or_permissions(manage_guild=True)
+    async def joystick_logchannel(self, ctx: commands.Context, channel: Optional[discord.TextChannel] = None) -> None:
+        """Set the channel for subscriber count and role change notices. Omit the channel to turn them off."""
+        if channel is not None and not channel.permissions_for(ctx.guild.me).send_messages:
+            await ctx.send(f"I can't post in {channel.mention}. Give me Send Messages there first.", allowed_mentions=discord.AllowedMentions.none())
+            return
+        await self.config.guild(ctx.guild).log_channel.set(channel.id if channel else None)
+        await ctx.send(
+            f"Subscriber and role changes will be posted in {channel.mention}." if channel
+            else "Change notices turned off.",
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     @joystick.command(name="replies")
     @commands.admin_or_permissions(manage_guild=True)
@@ -750,3 +818,5 @@ class JoystickRoles(commands.Cog):
                 await member.remove_roles(*roles, reason="Joystick link removed")
             except discord.HTTPException as exc:
                 log.warning("Could not remove roles on unlink: %s", exc)
+                return
+            await self._log_role_change(guild.id, member, username, [], roles)
