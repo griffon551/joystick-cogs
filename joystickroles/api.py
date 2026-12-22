@@ -115,7 +115,7 @@ async def _token_request(
 
     if status in (400, 401):
         raise AuthError(f"Joystick rejected the credentials/grant: {str(body)[:200]}")
-    if status != 200 or not isinstance(body, dict) or "access_token" not in body:
+    if status != 200 or not isinstance(body, dict) or "access_token" not in body or "refresh_token" not in body:
         raise APIError(status, body)
     return Tokens(
         access_token=body["access_token"],
