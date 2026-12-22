@@ -288,7 +288,7 @@ class VRChatGroupSync(commands.Cog):
             links={},
             pending={},
         )
-        self.config.register_guild(mappings=[], log_channel_id=None)
+        self.config.register_guild(mappings=[], log_channel_id=None, age_role_id=None)
         self.session: Optional[aiohttp.ClientSession] = None
         self.client: Optional[VRChatClient] = None
         if not self.bot.intents.members:
@@ -383,12 +383,18 @@ class VRChatGroupSync(commands.Cog):
         *,
         mappings: Optional[List[Dict[str, Any]]] = None,
         reason: str = "sync",
-    ) -> Dict[str, List[Any]]:
-        """Bring the member's managed VRChat group roles in line with their Discord roles."""
-        result: Dict[str, List[Any]] = {"added": [], "removed": [], "errors": []}
+    ) -> Dict[str, Any]:
+        """Bring managed VRChat group roles and the Discord 18+ role in line with the member's account."""
+        result: Dict[str, Any] = {
+            "added": [],
+            "removed": [],
+            "errors": [],
+            "discord_role": None,
+        }
         if mappings is None:
             mappings = await self.config.guild(member.guild).mappings()
-        if not mappings:
+        age_role_id = await self.config.guild(member.guild).age_role_id()
+        if not mappings and not age_role_id:
             return result
 
         links = await self.config.links()
@@ -398,7 +404,7 @@ class VRChatGroupSync(commands.Cog):
         vr_user_id = str(link["vrchat_id"])
         discord_role_ids = {role.id for role in member.roles}
 
-        needs_age = any(
+        needs_age = bool(age_role_id) or any(
             isinstance(mapping, dict) and mapping.get("require_18plus")
             for mapping in mappings
         )
@@ -424,6 +430,15 @@ class VRChatGroupSync(commands.Cog):
         else:
             is_18plus = bool(age.get("is_18plus")) if age else False
             age_known = bool(age)
+
+        if age_role_id:
+            await self._sync_discord_age_role(
+                member,
+                int(age_role_id),
+                age_known=age_known,
+                is_18plus=is_18plus,
+                result=result,
+            )
 
         desired_by_group: Dict[str, Set[str]] = {}
         managed_by_group: Dict[str, Set[str]] = {}
@@ -500,17 +515,68 @@ class VRChatGroupSync(commands.Cog):
                         f"Group `{group_id}` role `{role_id}`: {exc}"
                     )
 
-        if result["added"] or result["removed"] or result["errors"]:
+        if (
+            result["added"]
+            or result["removed"]
+            or result["errors"]
+            or result.get("discord_role")
+        ):
             log.info(
-                "Synced VRChat roles for Discord user %s (%s): added=%s removed=%s errors=%s",
+                "Synced roles for Discord user %s (%s): added=%s removed=%s discord_role=%s errors=%s",
                 member.id,
                 reason,
                 [f"{e['group_id']}/{e['role_id']}" for e in result["added"]],
                 [f"{e['group_id']}/{e['role_id']}" for e in result["removed"]],
+                result.get("discord_role"),
                 result["errors"],
             )
             await self._log_role_sync(member, result)
         return result
+
+    async def _sync_discord_age_role(
+        self,
+        member: discord.Member,
+        role_id: int,
+        *,
+        age_known: bool,
+        is_18plus: bool,
+        result: Dict[str, Any],
+    ) -> None:
+        """Give or remove the Discord 18+ role based on the VRChat Verified 18+ badge."""
+        if not age_known:
+            return
+        role = member.guild.get_role(role_id)
+        if role is None:
+            result["errors"].append(
+                "The configured Discord 18+ role no longer exists. An admin must run `setagerole` again."
+            )
+            return
+        me = member.guild.me
+        if (
+            not me.guild_permissions.manage_roles
+            or role.position >= me.top_role.position
+        ):
+            result["errors"].append(
+                f"Cannot manage Discord role {role.mention}. Give the bot Manage Roles "
+                "and move its role above that role."
+            )
+            return
+        has_role = role in member.roles
+        try:
+            if is_18plus and not has_role:
+                await member.add_roles(
+                    role, reason="VRChat Verified 18+ badge shown"
+                )
+                result["discord_role"] = {"role_id": role.id, "action": "added"}
+            elif not is_18plus and has_role:
+                await member.remove_roles(
+                    role, reason="VRChat Verified 18+ badge not shown"
+                )
+                result["discord_role"] = {"role_id": role.id, "action": "removed"}
+        except (discord.Forbidden, discord.HTTPException) as exc:
+            result["errors"].append(
+                f"Could not update Discord role {role.mention}: {exc}"
+            )
 
     @staticmethod
     def _format_entry(entry: Dict[str, Any]) -> str:
@@ -518,7 +584,7 @@ class VRChatGroupSync(commands.Cog):
 
     @classmethod
     def _format_sync_result(
-        cls, member: discord.Member, result: Dict[str, List[Any]]
+        cls, member: discord.Member, result: Dict[str, Any]
     ) -> str:
         lines = [f"Sync result for {member.display_name}:"]
         lines.append(f"Added {len(result['added'])} VRChat role(s).")
@@ -533,6 +599,11 @@ class VRChatGroupSync(commands.Cog):
                 "Removed: "
                 + ", ".join(cls._format_entry(item) for item in result["removed"])
             )
+        discord_role = result.get("discord_role")
+        if discord_role:
+            action = "Added" if discord_role.get("action") == "added" else "Removed"
+            role_id = discord_role.get("role_id")
+            lines.append(f"{action} Discord 18+ role <@&{role_id}> (`{role_id}`).")
         if result["errors"]:
             lines.append("Errors:")
             lines.extend(f"- {error}" for error in result["errors"])
@@ -614,7 +685,7 @@ class VRChatGroupSync(commands.Cog):
             await self._log_link_event(guild, user, link, linked=linked)
 
     async def _log_role_sync(
-        self, member: discord.Member, result: Dict[str, List[Any]]
+        self, member: discord.Member, result: Dict[str, Any]
     ) -> None:
         guild = member.guild
         if await self._get_log_channel(guild) is None:
@@ -642,8 +713,16 @@ class VRChatGroupSync(commands.Cog):
                         role.get("name") or ""
                     )
 
+        group_changes = bool(result.get("added") or result.get("removed"))
+        discord_role = result.get("discord_role")
+        if group_changes:
+            title = "VRChat group roles updated"
+        elif discord_role:
+            title = "Discord 18+ role updated"
+        else:
+            title = "VRChat role sync"
         embed = discord.Embed(
-            title="VRChat group roles updated",
+            title=title,
             color=discord.Color.blurple(),
             timestamp=discord.utils.utcnow(),
         )
@@ -657,6 +736,14 @@ class VRChatGroupSync(commands.Cog):
             value=f"{vr_name} (`{vr_id}`)",
             inline=False,
         )
+        if discord_role:
+            action = "Added" if discord_role.get("action") == "added" else "Removed"
+            role_id = discord_role.get("role_id")
+            embed.add_field(
+                name="Discord 18+ role",
+                value=f"{action} <@&{role_id}> (`{role_id}`)",
+                inline=False,
+            )
 
         def describe(entry: Dict[str, Any], *, removed: bool) -> str:
             group_id = str(entry.get("group_id"))
@@ -718,7 +805,8 @@ class VRChatGroupSync(commands.Cog):
         if before.roles == after.roles or after.bot:
             return
         mappings = await self.config.guild(after.guild).mappings()
-        if not mappings:
+        age_role_id = await self.config.guild(after.guild).age_role_id()
+        if not mappings and not age_role_id:
             return
         links = await self.config.links()
         if str(after.id) not in links:
@@ -1015,7 +1103,8 @@ class VRChatGroupSync(commands.Cog):
             if member is None:
                 continue
             mappings = await self.config.guild(guild).mappings()
-            if not mappings:
+            age_role_id = await self.config.guild(guild).age_role_id()
+            if not mappings and not age_role_id:
                 continue
             try:
                 result = await self._sync_member(member, mappings=mappings, reason="link")
@@ -1070,22 +1159,63 @@ class VRChatGroupSync(commands.Cog):
 
         name = link.get("vrchat_name") or link.get("vrchat_id")
         if age["is_18plus"]:
-            await ctx.send(
-                f"VRChat account **{name}** shows the **Verified 18+** badge."
+            message = f"VRChat account **{name}** shows the **Verified 18+** badge."
+        else:
+            status = age["status"] or "unknown"
+            message = (
+                f"VRChat account **{name}** does not show the **Verified 18+** badge. "
+                f"Current VRChat age status: `{status}`."
             )
-            return
-        status = age["status"] or "unknown"
-        message = (
-            f"VRChat account **{name}** does not show the **Verified 18+** badge. "
-            f"Current VRChat age status: `{status}`."
-        )
-        if status.strip().lower() == "verified":
-            message += " That is the age verified badge, not the 18+ badge."
-        message += (
-            " VRChat only shows 18+ to other users when the user displays the Verified 18+ badge. "
-            "A hidden badge or age verification alone does not count."
-        )
-        await ctx.send(message)
+            if status.strip().lower() == "verified":
+                message += " That is the age verified badge, not the 18+ badge."
+            message += (
+                " VRChat only shows 18+ to other users when the user displays the Verified 18+ badge. "
+                "A hidden badge or age verification alone does not count."
+            )
+
+        if isinstance(target, discord.Member):
+            target_guilds = [target.guild]
+        else:
+            target_guilds = [
+                guild
+                for guild in self.bot.guilds
+                if guild.get_member(target.id) is not None
+            ]
+        applied: List[str] = []
+        for guild in target_guilds:
+            age_role_id = await self.config.guild(guild).age_role_id()
+            if not age_role_id:
+                continue
+            member = guild.get_member(target.id)
+            if member is None:
+                continue
+            result: Dict[str, Any] = {
+                "added": [],
+                "removed": [],
+                "errors": [],
+                "discord_role": None,
+            }
+            await self._sync_discord_age_role(
+                member,
+                int(age_role_id),
+                age_known=True,
+                is_18plus=bool(age["is_18plus"]),
+                result=result,
+            )
+            if result["discord_role"] or result["errors"]:
+                await self._log_role_sync(member, result)
+            if result["discord_role"]:
+                action = (
+                    "Added"
+                    if result["discord_role"]["action"] == "added"
+                    else "Removed"
+                )
+                applied.append(f"{action} the 18+ role in **{guild.name}**.")
+            for error in result["errors"]:
+                applied.append(f"{guild.name}: {error}")
+        if applied:
+            message += "\n" + "\n".join(applied)
+        await ctx.send(message[:2000])
 
     @vrchatsync.command(name="unlink")
     async def unlink(self, ctx: commands.Context) -> None:
@@ -1253,6 +1383,33 @@ class VRChatGroupSync(commands.Cog):
             lines.append(f"`{role.get('id')}` - {role.get('name')}{suffix}")
         await ctx.send("\n".join(lines)[:2000])
 
+    @vrchatsync.command(name="setagerole")
+    @commands.guild_only()
+    @commands.admin_or_permissions(manage_roles=True)
+    async def setagerole(
+        self, ctx: commands.Context, role: Optional[discord.Role] = None
+    ) -> None:
+        """Set the Discord role given to linked members who show the VRChat Verified 18+ badge. Leave empty to disable."""
+        if role is None:
+            await self.config.guild(ctx.guild).age_role_id.set(None)
+            await ctx.send("Disabled the Discord 18+ role for this server.")
+            return
+        me = ctx.guild.me
+        if not me.guild_permissions.manage_roles:
+            await ctx.send("I need the Manage Roles permission to manage that role.")
+            return
+        if role.position >= me.top_role.position:
+            await ctx.send(
+                f"I cannot manage {role.mention} because it is above my top role. "
+                "Move my role above it and try again."
+            )
+            return
+        await self.config.guild(ctx.guild).age_role_id.set(role.id)
+        await ctx.send(
+            f"Linked members who show the VRChat **Verified 18+** badge will get "
+            f"{role.mention}. Run `sync` to apply it now."
+        )
+
     @vrchatsync.command(name="setlogchannel")
     @commands.guild_only()
     @commands.admin_or_permissions(manage_guild=True)
@@ -1279,11 +1436,13 @@ class VRChatGroupSync(commands.Cog):
     async def sync(
         self, ctx: commands.Context, member: Optional[discord.Member] = None
     ) -> None:
-        """Sync VRChat group roles for one linked member or all linked members in this server."""
+        """Sync VRChat group roles and the Discord 18+ role for linked members in this server."""
         mappings = await self.config.guild(ctx.guild).mappings()
-        if not mappings:
+        age_role_id = await self.config.guild(ctx.guild).age_role_id()
+        if not mappings and not age_role_id:
             await ctx.send(
-                "No role mappings are set for this server. Use `roles add` first."
+                "No role mappings or Discord 18+ role are set for this server. "
+                "Use `roles add` or `setagerole` first."
             )
             return
 
