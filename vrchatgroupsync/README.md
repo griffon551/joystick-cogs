@@ -54,7 +54,9 @@ Use a DM with the bot so the login messages stay private:
 5. If VRChat asks for a code: `[p]vrchatsync verify <code>`
 6. Check with `[p]vrchatsync status`
 
-The password goes only in the private form, not in a channel message. If you type a password after `setaccount`, the bot does not save it and asks you to use the form instead. The form can also be opened from a server channel, but using a DM keeps all messages private.
+The password goes only in the private form, not in a channel message. If you type a password after `setaccount`, the bot does not save it and asks you to use the form instead.
+
+If you run `setaccount` in a server, the bot sends the button to you in a DM and posts a short note in the server. It does not post the form in the channel. If the bot cannot DM you, it shows the button in the channel instead, but the password still goes only in the private form. Run `login` and `verify` in a DM with the bot.
 
 The password is stored in Redbot's config in plain text, like other Red secrets. Protect the bot's data folder. VRChat may expire the session later. Run `login` again when that happens.
 
