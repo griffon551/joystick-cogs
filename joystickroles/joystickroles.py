@@ -88,6 +88,7 @@ class JoystickRoles(commands.Cog):
             channel_name=None,
             tier_roles={},  # normalised tier -> role id
             default_role=None,  # role for subscribers whose tier is unknown/unmapped
+            base_role=None,  # role given to EVERY subscriber, in addition to their tier role
             links={},  # discord user id (str) -> joystick username
             subs={},  # joystick username -> {"tier": str|None, "ts": int}
             seen_tiers=[],  # every tier value observed, to help the admin map them
@@ -262,6 +263,7 @@ class JoystickRoles(commands.Cog):
         subs = await conf.subs()
         tier_roles = await conf.tier_roles()
         default_role = await conf.default_role()
+        base_role = await conf.base_role()
         entry = subs.get(username)
 
         plan = plan_roles(
@@ -269,6 +271,7 @@ class JoystickRoles(commands.Cog):
             tier=entry.get("tier") if entry else None,
             tier_roles=tier_roles,
             default_role=default_role,
+            base_role=base_role,
             current_role_ids=[r.id for r in member.roles],
         )
         if not plan.add and not plan.remove:
@@ -632,6 +635,17 @@ class JoystickRoles(commands.Cog):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
+    @joystick_tier.command(name="base")
+    async def tier_base(self, ctx: commands.Context, role: Optional[discord.Role] = None) -> None:
+        """Role given to EVERY subscriber, on top of their tier role. Omit the role to clear it."""
+        await self.config.guild(ctx.guild).base_role.set(role.id if role else None)
+        if role:
+            await self._after_mapping_change(ctx, role)
+        await ctx.send(
+            f"Every subscriber now gets {role.mention}." if role else "Base subscriber role cleared.",
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+
     @joystick_tier.command(name="list")
     async def tier_list(self, ctx: commands.Context) -> None:
         """Show mappings, the default role, and tiers seen but not yet mapped."""
@@ -641,7 +655,9 @@ class JoystickRoles(commands.Cog):
             role = ctx.guild.get_role(role_id)
             lines.append(f"{inline(tier)} -> {role.mention if role else f'(deleted role {role_id})'}")
         default = ctx.guild.get_role(data["default_role"]) if data["default_role"] else None
-        lines.append(f"Default: {default.mention if default else 'none'}")
+        base = ctx.guild.get_role(data["base_role"]) if data["base_role"] else None
+        lines.append(f"Base (all subscribers): {base.mention if base else 'none'}")
+        lines.append(f"Default (unknown tier): {default.mention if default else 'none'}")
         unmapped = [t for t in data["seen_tiers"] if t not in data["tier_roles"]]
         if unmapped:
             lines.append(f"Seen but unmapped: {humanize_list([inline(t) for t in unmapped])}")
@@ -708,6 +724,7 @@ class JoystickRoles(commands.Cog):
             tier=None,
             tier_roles=await conf.tier_roles(),
             default_role=await conf.default_role(),
+            base_role=await conf.base_role(),
             current_role_ids=[r.id for r in member.roles],
         )
         roles = [r for r in (guild.get_role(i) for i in plan.remove) if r and r.is_assignable()]
