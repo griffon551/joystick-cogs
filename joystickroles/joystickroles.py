@@ -493,18 +493,26 @@ class JoystickRoles(commands.Cog):
             tokens = await exchange_code(self.session, creds["client_id"], creds["client_secret"], code, creds["redirect_uri"])
             installation = Installation(self.session, creds["client_id"], creds["client_secret"], tokens)
             identity = await installation.identity()
+            if not isinstance(identity, dict):
+                raise JoystickError(f"Unexpected identity response: {str(identity)[:200]}")
+
+            conf = self.config.guild(ctx.guild)
+            # Save installation.tokens, not `tokens`: they differ if a refresh happened just now.
+            await conf.installation.set(installation.tokens.to_dict())
+            await conf.channel_id.set(identity.get("channel_id"))
+            await conf.channel_name.set(identity.get("username"))
+            await self._start_runtime(ctx.guild.id)
         except AuthError:
             await ctx.send("Joystick rejected that code (codes expire after 10 minutes and work once). Run `joystick connect` again.")
             return
         except JoystickError as exc:
             await ctx.send(f"Couldn't finish connecting: {exc}")
             return
+        except Exception as exc:
+            log.exception("joystick authcode failed")
+            await ctx.send(f"Couldn't finish connecting ({type(exc).__name__}: {exc}). The full details are in the bot's log.")
+            return
 
-        conf = self.config.guild(ctx.guild)
-        await conf.installation.set(tokens.to_dict())
-        await conf.channel_id.set(identity.get("channel_id"))
-        await conf.channel_name.set(identity.get("username"))
-        await self._start_runtime(ctx.guild.id)
         await ctx.send(
             f"Connected to Joystick channel **{identity.get('username')}**. "
             f"Next: map tiers to roles with `{ctx.clean_prefix}joystick tier set`, then members run `{ctx.clean_prefix}joystick link`."
