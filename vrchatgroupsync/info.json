@@ -1,0 +1,13 @@
+{
+    "author": ["Freebuff"],
+    "name": "VRChatGroupSync",
+    "short": "Link Discord accounts to VRChat and sync Discord roles to VRChat group roles.",
+    "description": "Standalone cog that links Discord users to VRChat accounts with a profile code, then adds or removes VRChat group roles based on mapped Discord roles. Works next to any other linking cog.",
+    "disabled": false,
+    "requirements": [],
+    "tags": ["vrchat", "roles", "utility"],
+    "min_bot_version": "3.5.0",
+    "hidden": false,
+    "install_msg": "Thanks for installing VRChatGroupSync. Use `[p]vrchatsync` to see the commands. A bot owner must first set a VRChat service account with `[p]vrchatsync setaccount` and `[p]vrchatsync login`. See vrchatgroupsync/README.md for the full setup.",
+    "end_user_data_statement": "This cog stores Discord user IDs, linked VRChat user IDs and display names, the shown VRChat 18+ badge status, temporary linking codes, and VRChat group role mappings. It also stores the VRChat service account credentials and session cookies in the bot's configuration."
+}
