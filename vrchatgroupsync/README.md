@@ -45,12 +45,16 @@ This cog is separate from other VRChat linking cogs. It keeps its own links, map
 
 ## Sign in the VRChat account (bot owner only)
 
-Use a DM with the bot or a private channel:
+Use a DM with the bot so the login messages stay private:
 
-1. `[p]vrchatsync setaccount <username> <password>`
-2. `[p]vrchatsync login`
-3. If VRChat asks for a code: `[p]vrchatsync verify <code>`
-4. Check with `[p]vrchatsync status`
+1. `[p]vrchatsync setaccount`
+2. Click the **Set VRChat account** button. A private Discord form opens.
+3. Type the VRChat username and password in the form and submit it.
+4. `[p]vrchatsync login`
+5. If VRChat asks for a code: `[p]vrchatsync verify <code>`
+6. Check with `[p]vrchatsync status`
+
+The password goes only in the private form, not in a channel message. If you type a password after `setaccount`, the bot does not save it and asks you to use the form instead. The form can also be opened from a server channel, but using a DM keeps all messages private.
 
 The password is stored in Redbot's config in plain text, like other Red secrets. Protect the bot's data folder. VRChat may expire the session later. Run `login` again when that happens.
 
@@ -108,7 +112,7 @@ The badge status is saved on the link and refreshed on link, `sync`, `agecheck`,
 
 | Command | Who | What |
 |---|---|---|
-| `vrchatsync setaccount <username> <password>` | bot owner | Store the VRChat service account |
+| `vrchatsync setaccount` | bot owner | Open a private form to store the VRChat service account. Do not pass the password as a command argument |
 | `vrchatsync login` / `verify <code>` / `logout` / `status` | bot owner | Sign in, verify 2FA, sign out, or check the account |
 | `vrchatsync link <usr_id>` / `confirm` / `unlink` | anyone | Link or unlink your VRChat account |
 | `vrchatsync agecheck [member]` | anyone (self); admins (other members) | Check the Verified 18+ badge and update the Discord 18+ role |
