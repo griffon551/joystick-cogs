@@ -198,6 +198,17 @@ class VRChatClient:
             raise self._api_error(status, data, "Could not load the VRChat user.")
         return data
 
+    async def get_public_profile(self, user_id: str) -> Dict[str, Any]:
+        status, data, new_cookies = await self._request(
+            "GET", f"/profile/{quote(user_id, safe='')}"
+        )
+        self._merge_cookies(self.cookies, new_cookies)
+        if status == 404:
+            raise VRChatError("That VRChat user ID was not found.")
+        if status != 200 or not isinstance(data, dict) or not data.get("id"):
+            raise self._api_error(status, data, "Could not load the VRChat profile.")
+        return data
+
     async def get_group_roles(self, group_id: str) -> List[Dict[str, Any]]:
         status, data, new_cookies = await self._request(
             "GET",
@@ -476,6 +487,13 @@ class VRChatGroupSync(commands.Cog):
         client = await self._require_login()
         try:
             return await client.get_user(user_id)
+        finally:
+            await self._persist_cookies()
+
+    async def _vr_get_public_profile(self, user_id: str) -> Dict[str, Any]:
+        client = await self._require_login()
+        try:
+            return await client.get_public_profile(user_id)
         finally:
             await self._persist_cookies()
 
@@ -1309,7 +1327,7 @@ class VRChatGroupSync(commands.Cog):
                 return
 
         try:
-            vr_user = await self._vr_get_user(vrchat_id)
+            vr_user = await self._vr_get_public_profile(vrchat_id)
         except VRChatError as exc:
             pending.pop(user_id, None)
             await self.config.pending.set(pending)
@@ -1363,7 +1381,7 @@ class VRChatGroupSync(commands.Cog):
 
         await interaction.response.defer()
         try:
-            vr_user = await self._vr_get_user(str(entry["vrchat_id"]))
+            vr_user = await self._vr_get_public_profile(str(entry["vrchat_id"]))
         except VRChatError as exc:
             await interaction.followup.send(f"Could not check your VRChat bio: {exc}")
             await self._log_link_failure_for_user(
@@ -1379,7 +1397,8 @@ class VRChatGroupSync(commands.Cog):
         await self.config.pending.set(pending)
 
         code = str(entry["code"])
-        if code not in str(vr_user.get("bio") or ""):
+        bio = str(vr_user.get("bio") or "")
+        if code.upper() not in bio.upper():
             await interaction.followup.send(
                 f"I did not find the code `{code}` in the bio of "
                 f"**{entry.get('vrchat_name')}**. Save the bio in VRChat, then click "
@@ -1388,7 +1407,8 @@ class VRChatGroupSync(commands.Cog):
             await self._log_link_failure_for_user(
                 user,
                 entry,
-                "The code was not found in the VRChat profile bio.",
+                "The code was not found in the VRChat profile bio "
+                f"(bio length: {len(bio)}).",
             )
             return
 
@@ -1424,7 +1444,7 @@ class VRChatGroupSync(commands.Cog):
         }
         if not new_link["age"]:
             try:
-                vr_user = await self._vr_get_user(vrchat_user_id)
+                vr_user = await self._vr_get_public_profile(vrchat_user_id)
             except VRChatError:
                 pass
             else:

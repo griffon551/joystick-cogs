@@ -137,6 +137,7 @@ The badge status is saved on the link and refreshed on link, `sync`, `agecheck`,
 ## Notes and limits
 
 * VRChat has no official public login for third-party bots. This cog uses the community VRChat API with a service account. The API is unofficial and can change.
+* The bio check reads the VRChat public profile endpoint (`GET /profile/{user_id}`), not the user endpoint. The user endpoint can return an empty or old bio after the VRChat profile update.
 * The cog cannot add users to a VRChat group. Linked users must already be group members.
 * The bot does not take VRChat roles back when a user unlinks, unless a mapped Discord role changes.
 * The bot removes the Discord 18+ role when the badge is hidden or not shown. Members who hide the badge are treated as not 18+.
