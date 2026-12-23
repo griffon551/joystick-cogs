@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import secrets
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -330,6 +331,20 @@ class SetAccountView(discord.ui.View):
         )
 
 
+class LinkConfirmView(discord.ui.View):
+    def __init__(self, cog: "VRChatGroupSync"):
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    @discord.ui.button(
+        label="Verify profile code",
+        style=discord.ButtonStyle.success,
+        custom_id="vrchatgroupsync:verify_link",
+    )
+    async def verify(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.cog._handle_link_button(interaction)
+
+
 class VRChatGroupSync(commands.Cog):
     """Link Discord users to VRChat and sync Discord roles to VRChat group roles."""
 
@@ -355,12 +370,18 @@ class VRChatGroupSync(commands.Cog):
         self.session: Optional[aiohttp.ClientSession] = None
         self.client: Optional[VRChatClient] = None
         self._auth_alert_lock = asyncio.Lock()
+        self._link_view = LinkConfirmView(self)
         if not self.bot.intents.members:
             log.warning(
                 "Members intent is disabled; automatic VRChat role sync on member role changes will not work."
             )
 
+    async def cog_load(self) -> None:
+        self.bot.add_view(self._link_view)
+
     async def cog_unload(self) -> None:
+        if not self._link_view.is_finished():
+            self._link_view.stop()
         if self.session is not None and not self.session.closed:
             await self.session.close()
 
@@ -773,7 +794,34 @@ class VRChatGroupSync(commands.Cog):
         link: Dict[str, Any],
         *,
         linked: bool,
+        failure_reason: Optional[str] = None,
     ) -> None:
+        if failure_reason is not None:
+            embed = discord.Embed(
+                title="VRChat link failed",
+                color=discord.Color.red(),
+                timestamp=discord.utils.utcnow(),
+            )
+            embed.add_field(
+                name="Discord user",
+                value=f"{user.mention} (`{user.id}`)",
+                inline=False,
+            )
+            attempted = str(link.get("vrchat_id") or "unknown")[:1000]
+            embed.add_field(
+                name="Attempted VRChat profile",
+                value=attempted or "unknown",
+                inline=False,
+            )
+            embed.add_field(
+                name="Reason",
+                value=str(failure_reason)[:1024] or "Unknown error",
+                inline=False,
+            )
+            embed.set_footer(text="No link was saved.")
+            await self._send_log(guild, embed)
+            return
+
         embed = discord.Embed(
             title="VRChat account linked" if linked else "VRChat account unlinked",
             color=discord.Color.green() if linked else discord.Color.orange(),
@@ -809,6 +857,24 @@ class VRChatGroupSync(commands.Cog):
             if member is None:
                 continue
             await self._log_link_event(guild, user, link, linked=linked)
+
+    async def _log_link_failure_for_user(
+        self,
+        user: discord.abc.User,
+        attempted: Dict[str, Any],
+        reason: str,
+    ) -> None:
+        for guild in self.bot.guilds:
+            member = guild.get_member(user.id)
+            if member is None:
+                continue
+            await self._log_link_event(
+                guild,
+                user,
+                attempted,
+                linked=False,
+                failure_reason=reason,
+            )
 
     async def _log_role_sync(
         self, member: discord.Member, result: Dict[str, Any]
@@ -1105,105 +1171,247 @@ class VRChatGroupSync(commands.Cog):
 
     # ---- linking (all users)
 
+    @staticmethod
+    def _extract_vrchat_user_id(text: str) -> str:
+        match = re.search(r"usr_[A-Za-z0-9_-]+", text or "")
+        return match.group(0) if match else ""
+
+    async def _remove_pending(self, user_id: str) -> None:
+        pending = await self.config.pending()
+        if pending.pop(user_id, None) is not None:
+            await self.config.pending.set(pending)
+
+    @staticmethod
+    def _link_code_message(entry: Dict[str, Any]) -> str:
+        return (
+            f"Found VRChat user **{entry.get('vrchat_name') or entry.get('vrchat_id')}**.\n"
+            "1. Open your VRChat profile and edit your bio.\n"
+            f"2. Add this code to your bio and save: `{entry.get('code')}`\n"
+            "3. Click **Verify profile code** below within 15 minutes.\n"
+            "You can remove the code from your bio after linking."
+        )
+
     @vrchatsync.command(name="link")
-    async def link(self, ctx: commands.Context, vrchat_user_id: str) -> None:
-        """Start linking your Discord account to a VRChat account."""
-        if not self._is_user_id(vrchat_user_id):
+    async def link(self, ctx: commands.Context) -> None:
+        """Link your Discord account to a VRChat account. The bot starts in a DM."""
+        user_id = str(ctx.author.id)
+        pending = await self.config.pending()
+        now = time.time()
+        entry = pending.get(user_id)
+        if entry and now > float(entry.get("expires", 0)):
+            pending.pop(user_id, None)
+            entry = None
+
+        resend = bool(entry and entry.get("stage") == "await_confirm")
+        if resend:
+            prompt = self._link_code_message(entry)
+            view: Optional[discord.ui.View] = self._link_view
+        else:
+            origin_guild_id = None
+            if ctx.guild is not None:
+                origin_guild_id = ctx.guild.id
+            entry = {
+                "stage": "await_url",
+                "expires": now + PENDING_SECONDS,
+                "origin_guild_id": origin_guild_id,
+            }
+            pending[user_id] = entry
+            prompt = (
+                "Send me the link to your VRChat profile, like "
+                "`https://vrchat.com/home/user/usr_...`.\n"
+                "You can also send your VRChat user ID (it starts with `usr_`).\n"
+                "You have 15 minutes to send it."
+            )
+            view = None
+
+        await self.config.pending.set(pending)
+
+        if ctx.guild is None:
+            if view is not None:
+                await ctx.send(prompt, view=view)
+            else:
+                await ctx.send(prompt)
+            return
+
+        try:
+            if view is not None:
+                await ctx.author.send(prompt, view=view)
+            else:
+                await ctx.author.send(prompt)
+        except (discord.Forbidden, discord.HTTPException):
+            if not resend:
+                await self._remove_pending(user_id)
             await ctx.send(
-                "That is not a VRChat user ID. It must start with `usr_` (for example `usr_...`)."
+                "I could not DM you. Enable direct messages from server members, "
+                "then run `link` again."
+            )
+            return
+        await ctx.send("I sent you a DM to link your VRChat account.")
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or message.guild is not None:
+            return
+        pending = await self.config.pending()
+        user_id = str(message.author.id)
+        entry = pending.get(user_id)
+        if not entry or entry.get("stage") != "await_url":
+            return
+
+        ctx = await self.bot.get_context(message)
+        if ctx.valid:
+            return
+
+        if time.time() > float(entry.get("expires", 0)):
+            pending.pop(user_id, None)
+            await self.config.pending.set(pending)
+            await message.channel.send(
+                "Your VRChat link request expired. Run `link` again."
+            )
+            await self._log_link_failure_for_user(
+                message.author,
+                {"vrchat_id": "not set"},
+                "The link request expired before a VRChat profile link was sent.",
+            )
+            return
+
+        vrchat_id = self._extract_vrchat_user_id(message.content)
+        if not vrchat_id or not self._is_user_id(vrchat_id):
+            await message.channel.send(
+                "That is not a VRChat profile link. Send a link like "
+                "`https://vrchat.com/home/user/usr_...` or your VRChat user ID."
+            )
+            await self._log_link_failure_for_user(
+                message.author,
+                {"vrchat_id": (message.content or "").strip()[:300] or "empty message"},
+                "The message was not a valid VRChat profile link.",
             )
             return
 
         links = await self.config.links()
         for discord_id, existing in links.items():
-            if discord_id != str(ctx.author.id) and existing.get(
-                "vrchat_id"
-            ) == vrchat_user_id:
-                await ctx.send(
+            if discord_id != user_id and existing.get("vrchat_id") == vrchat_id:
+                pending.pop(user_id, None)
+                await self.config.pending.set(pending)
+                await message.channel.send(
                     "That VRChat account is already linked to another Discord account. "
                     "That user must unlink it first."
+                )
+                await self._log_link_failure_for_user(
+                    message.author,
+                    {"vrchat_id": vrchat_id},
+                    "That VRChat account is already linked to another Discord account.",
                 )
                 return
 
         try:
-            user = await self._vr_get_user(vrchat_user_id)
+            vr_user = await self._vr_get_user(vrchat_id)
         except VRChatError as exc:
-            await ctx.send(f"Could not check that VRChat account: {exc}")
+            pending.pop(user_id, None)
+            await self.config.pending.set(pending)
+            await message.channel.send(f"I could not check that VRChat account: {exc}")
+            await self._log_link_failure_for_user(
+                message.author,
+                {"vrchat_id": vrchat_id},
+                f"Could not check the VRChat account: {exc}",
+            )
             return
 
         code = CODE_PREFIX + "".join(
             secrets.choice(CODE_ALPHABET) for _ in range(8)
         )
-        pending = await self.config.pending()
-        pending[str(ctx.author.id)] = {
-            "vrchat_id": vrchat_user_id,
-            "vrchat_name": str(user.get("displayName") or vrchat_user_id),
-            "age": self._age_info(user),
-            "code": code,
-            "expires": time.time() + PENDING_SECONDS,
-        }
-        await self.config.pending.set(pending)
-
-        bio = str(user.get("bio") or "")
-        if code in bio:
-            await self._complete_link(ctx, pending[str(ctx.author.id)])
-            return
-
-        await ctx.send(
-            f"Found VRChat user **{user.get('displayName') or vrchat_user_id}**.\n"
-            f"1. Open your VRChat profile and edit your bio.\n"
-            f"2. Add this code to your bio and save: `{code}`\n"
-            f"3. Run `confirm` here within 15 minutes.\n"
-            f"You can remove the code from your bio after linking."
+        entry.update(
+            {
+                "vrchat_id": vrchat_id,
+                "vrchat_name": str(vr_user.get("displayName") or vrchat_id),
+                "age": self._age_info(vr_user),
+                "code": code,
+                "expires": time.time() + PENDING_SECONDS,
+                "stage": "await_confirm",
+            }
         )
+        pending[user_id] = entry
+        await self.config.pending.set(pending)
+        await message.channel.send(self._link_code_message(entry), view=self._link_view)
 
-    @vrchatsync.command(name="confirm")
-    async def confirm(self, ctx: commands.Context) -> None:
-        """Finish linking after you add the code to your VRChat bio."""
+    async def _handle_link_button(self, interaction: discord.Interaction) -> None:
+        user = interaction.user
+        user_id = str(user.id)
         pending = await self.config.pending()
-        entry = pending.get(str(ctx.author.id))
-        if not entry:
-            await ctx.send("You have no pending link. Run `link <vrchat_user_id>` first.")
+        entry = pending.get(user_id)
+        if not entry or entry.get("stage") != "await_confirm":
+            await interaction.response.send_message(
+                "You have no pending VRChat link. Run `link` first."
+            )
             return
         if time.time() > float(entry.get("expires", 0)):
-            pending.pop(str(ctx.author.id), None)
+            pending.pop(user_id, None)
             await self.config.pending.set(pending)
-            await ctx.send("That linking code expired. Run `link <vrchat_user_id>` again.")
-            return
-
-        try:
-            user = await self._vr_get_user(str(entry["vrchat_id"]))
-        except VRChatError as exc:
-            await ctx.send(f"Could not check your VRChat bio: {exc}")
-            return
-
-        entry["vrchat_name"] = str(user.get("displayName") or entry.get("vrchat_id"))
-        entry["age"] = self._age_info(user)
-        pending[str(ctx.author.id)] = entry
-        await self.config.pending.set(pending)
-
-        code = str(entry["code"])
-        if code not in str(user.get("bio") or ""):
-            await ctx.send(
-                f"I did not find the code `{code}` in the bio of "
-                f"**{entry.get('vrchat_name')}**. Save the bio in VRChat, then run `confirm` again."
+            await interaction.response.send_message(
+                "Your linking code expired. Run `link` again."
+            )
+            await self._log_link_failure_for_user(
+                user,
+                entry,
+                "The linking code expired before verification.",
             )
             return
 
-        await self._complete_link(ctx, entry)
+        await interaction.response.defer()
+        try:
+            vr_user = await self._vr_get_user(str(entry["vrchat_id"]))
+        except VRChatError as exc:
+            await interaction.followup.send(f"Could not check your VRChat bio: {exc}")
+            await self._log_link_failure_for_user(
+                user,
+                entry,
+                f"Could not check the VRChat profile bio: {exc}",
+            )
+            return
 
-    async def _complete_link(self, ctx: commands.Context, entry: Dict[str, Any]) -> None:
+        entry["vrchat_name"] = str(vr_user.get("displayName") or entry.get("vrchat_id"))
+        entry["age"] = self._age_info(vr_user)
+        pending[user_id] = entry
+        await self.config.pending.set(pending)
+
+        code = str(entry["code"])
+        if code not in str(vr_user.get("bio") or ""):
+            await interaction.followup.send(
+                f"I did not find the code `{code}` in the bio of "
+                f"**{entry.get('vrchat_name')}**. Save the bio in VRChat, then click "
+                "**Verify profile code** again."
+            )
+            await self._log_link_failure_for_user(
+                user,
+                entry,
+                "The code was not found in the VRChat profile bio.",
+            )
+            return
+
+        message = await self._complete_link(user, entry)
+        await interaction.followup.send(message)
+
+    async def _complete_link(
+        self, user: discord.abc.User, entry: Dict[str, Any]
+    ) -> str:
         vrchat_user_id = str(entry["vrchat_id"])
+        user_id = str(user.id)
         links = await self.config.links()
         for discord_id, existing in links.items():
-            if discord_id != str(ctx.author.id) and existing.get(
+            if discord_id != user_id and existing.get(
                 "vrchat_id"
             ) == vrchat_user_id:
-                await ctx.send(
+                await self._remove_pending(user_id)
+                message = (
                     "That VRChat account is already linked to another Discord account. "
                     "That user must unlink it first."
                 )
-                return
+                await self._log_link_failure_for_user(
+                    user,
+                    entry,
+                    "That VRChat account is already linked to another Discord account.",
+                )
+                return message
 
         new_link = {
             "vrchat_id": vrchat_user_id,
@@ -1212,20 +1420,18 @@ class VRChatGroupSync(commands.Cog):
         }
         if not new_link["age"]:
             try:
-                user = await self._vr_get_user(vrchat_user_id)
+                vr_user = await self._vr_get_user(vrchat_user_id)
             except VRChatError:
                 pass
             else:
                 new_link["vrchat_name"] = str(
-                    user.get("displayName") or new_link["vrchat_name"]
+                    vr_user.get("displayName") or new_link["vrchat_name"]
                 )
-                new_link["age"] = self._age_info(user)
-        links[str(ctx.author.id)] = new_link
+                new_link["age"] = self._age_info(vr_user)
+        links[user_id] = new_link
         await self.config.links.set(links)
-        pending = await self.config.pending()
-        pending.pop(str(ctx.author.id), None)
-        await self.config.pending.set(pending)
-        await self._log_link_for_user(ctx.author, new_link, linked=True)
+        await self._remove_pending(user_id)
+        await self._log_link_for_user(user, new_link, linked=True)
 
         lines = [
             f"Linked your Discord account to VRChat user **{entry.get('vrchat_name') or vrchat_user_id}** "
@@ -1244,7 +1450,7 @@ class VRChatGroupSync(commands.Cog):
         synced_guilds = 0
         errors: List[str] = []
         for guild in self.bot.guilds:
-            member = guild.get_member(ctx.author.id)
+            member = guild.get_member(user.id)
             if member is None:
                 continue
             mappings = await self.config.guild(guild).mappings()
@@ -1267,7 +1473,7 @@ class VRChatGroupSync(commands.Cog):
             lines.extend(f"- {error}" for error in errors[:10])
             if len(errors) > 10:
                 lines.append(f"...and {len(errors) - 10} more.")
-        await ctx.send("\n".join(lines)[:2000])
+        return "\n".join(lines)[:2000]
 
     @vrchatsync.command(name="agecheck")
     async def agecheck(

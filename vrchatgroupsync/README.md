@@ -1,15 +1,15 @@
 # VRChatGroupSync: VRChat account links and group roles for Red-DiscordBot
 
-Links Discord users to VRChat accounts and adds or removes VRChat group roles based on mapped Discord roles. It also checks the VRChat **Verified 18+** badge, can give a Discord 18+ role when the badge is shown, can require it for a mapping, and logs links and role changes to a channel.
+Links Discord users to VRChat accounts and adds or removes VRChat group roles based on mapped Discord roles. It also checks the VRChat **Verified 18+** badge, can give a Discord 18+ role when the badge is shown, can require it for a mapping, and logs link results and role changes to a channel.
 
 This cog is separate from other VRChat linking cogs. It keeps its own links, mappings, and VRChat service account. You can run it next to another linking cog.
 
 ## What it does
 
-* **Account links**: a user gives their VRChat user ID, puts a one-time code in their VRChat profile bio, and confirms. The bot checks the bio and saves the link.
+* **Account links**: a user runs `link` and gets a DM. The user sends their VRChat profile link in the DM. The bot sends a one-time code and a **Verify profile code** button. The bot checks the VRChat profile bio, then DMs success or failure and logs the result.
 * **Role sync**: server admins map a Discord role to a VRChat group and role. The bot adds or removes the VRChat role when the Discord role changes. It also syncs on demand and after linking.
 * **18+ check**: the bot checks the VRChat profile field `ageVerificationStatus` for exactly `"18+"`. This is the **Verified 18+** badge. Age verification alone (`ageVerified`) does not pass. When the badge is shown, the bot can give a linked member a chosen Discord 18+ role. When the badge is not shown, the bot removes that Discord role.
-* **Logs**: links, unlinks, role additions, and role removals can go to a log channel. Role removal logs confirm when VRChat no longer lists the role.
+* **Logs**: link results (linked, unlinked, or failed), role additions, and role removals can go to a log channel. Role removal logs confirm when VRChat no longer lists the role.
 * **Automatic sync**: when a Discord role changes, the bot updates the linked VRChat account.
 
 ## Requirements
@@ -77,12 +77,15 @@ After this, the bot syncs roles by itself when a Discord role changes.
 
 ## User steps
 
-1. `[p]vrchatsync link <usr_id>` using the user's VRChat user ID.
-2. Put the code in the VRChat profile bio and save it.
-3. `[p]vrchatsync confirm`
-4. The bot checks the 18+ badge, updates the Discord 18+ role if one is set, and syncs roles right away.
-5. `[p]vrchatsync agecheck` checks the 18+ badge again later and updates the Discord 18+ role.
-6. `[p]vrchatsync unlink` removes the link. It does not remove VRChat roles.
+1. Run `[p]vrchatsync link` in the server. The bot sends you a DM. If the bot cannot DM you, enable direct messages from server members and run `link` again.
+2. In the DM, send the link to your VRChat profile, like `https://vrchat.com/home/user/usr_...`. You can also send your VRChat user ID, which starts with `usr_`. You have 15 minutes.
+3. The bot finds your VRChat account and sends a code and a **Verify profile code** button.
+4. Put the code in your VRChat profile bio and save it.
+5. Click **Verify profile code** in the DM.
+6. The bot checks the bio and DMs success or failure. On success, it saves the link, checks the 18+ badge, updates the Discord 18+ role if one is set, and syncs roles right away. On failure, it says why and keeps the pending link so you can fix it and click again. If the code expired, run `link` again.
+7. You can remove the code from your bio after linking.
+8. Run `[p]vrchatsync agecheck` to check the 18+ badge again later and update the Discord 18+ role.
+9. Run `[p]vrchatsync unlink` to remove the link. It does not remove VRChat roles.
 
 ## Log channel
 
@@ -92,6 +95,7 @@ Logs include:
 
 * Account linked: Discord user, VRChat name and ID, and 18+ badge status.
 * Account unlinked: the same details.
+* Account link failed: Discord user, the attempted VRChat profile or ID, and the reason. No link is saved.
 * VRChat roles added or removed: Discord user, VRChat account, group, role name and ID. Each removed role says **confirmed removed from the group** when the VRChat response no longer lists that role. If VRChat returns no role list, the log says the change is not confirmed.
 * Discord 18+ role added or removed when the badge check changes it.
 * Errors from VRChat or Discord.
@@ -118,7 +122,8 @@ The badge status is saved on the link and refreshed on link, `sync`, `agecheck`,
 |---|---|---|
 | `vrchatsync setaccount` | bot owner | Open a private form to store the VRChat service account. Do not pass the password as a command argument |
 | `vrchatsync login` / `verify <code>` / `logout` / `status` | bot owner | Sign in, verify 2FA, sign out, or check the account |
-| `vrchatsync link <usr_id>` / `confirm` / `unlink` | anyone | Link or unlink your VRChat account |
+| `vrchatsync link` | anyone | Start the link flow in a DM. The bot asks for your VRChat profile link and sends a code and **Verify profile code** button |
+| `vrchatsync unlink` | anyone | Remove your VRChat account link |
 | `vrchatsync agecheck [member]` | anyone (self); admins (other members) | Check the Verified 18+ badge and update the Discord 18+ role |
 | `vrchatsync roles add <discord_role> <grp_id> <grol_id> [true]` | admin | Add or update a role mapping. `true` requires the 18+ badge |
 | `vrchatsync roles remove <discord_role> <grp_id> <grol_id>` | admin | Remove a mapping |
@@ -137,4 +142,4 @@ The badge status is saved on the link and refreshed on link, `sync`, `agecheck`,
 
 ## What has not been tested
 
-The cog compiles and imports in Redbot 3.5.26 with 18 commands. It has not been tested live against Discord or VRChat. Expect to fix small things on first run.
+The cog compiles and imports in Redbot 3.5.26 with 17 commands. It has not been tested live against Discord or VRChat. Expect to fix small things on first run.
