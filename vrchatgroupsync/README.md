@@ -34,7 +34,8 @@ This cog is separate from other VRChat linking cogs. It keeps its own links, map
 
 1. In the Discord Developer Portal, enable **Server Members Intent** and **Message Content Intent** for the bot.
 2. Give the bot **Send Messages** and **Embed Links** in the log channel you plan to use.
-3. To manage the Discord 18+ role, give the bot **Manage Roles** and move its role above the 18+ role in Server Settings > Roles.
+3. Optional: give the bot **Manage Messages** in servers so it can delete `link` commands and keep the channel clean. Without it, the command message stays.
+4. To manage the Discord 18+ role, give the bot **Manage Roles** and move its role above the 18+ role in Server Settings > Roles.
 
 ## Prepare the VRChat service account
 
@@ -77,7 +78,7 @@ After this, the bot syncs roles by itself when a Discord role changes.
 
 ## User steps
 
-1. Run `[p]vrchatsync link` in the server. The bot sends you a DM. If the bot cannot DM you, enable direct messages from server members and run `link` again.
+1. Run `[p]vrchatsync link` in the server. The bot deletes your command and sends you a DM. The bot needs **Manage Messages** to delete the command. If the bot cannot DM you, enable direct messages from server members and run `link` again. In that case only, the bot posts a short error in the channel.
 2. In the DM, send the link to your VRChat profile, like `https://vrchat.com/home/user/usr_...`. You can also send your VRChat user ID, which starts with `usr_`. You have 15 minutes.
 3. The bot finds your VRChat account and sends a code and a **Verify profile code** button.
 4. Put the code in your VRChat profile bio and save it.

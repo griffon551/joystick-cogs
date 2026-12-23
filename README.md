@@ -10,7 +10,7 @@ Gives Discord roles to Joystick.tv subscribers, **per subscription tier**, and r
 
 ### [VRChatGroupSync](vrchatgroupsync/README.md) (`vrchatgroupsync`)
 
-Links Discord users to VRChat accounts: the user runs `link`, sends their VRChat profile link in a DM, and clicks a button after adding a one-time code to the VRChat profile bio. The bot DMs the result. It then syncs roles in both directions:
+Links Discord users to VRChat accounts: the user runs `link`, the bot deletes the command and sends a DM, the user sends their VRChat profile link in that DM, and clicks a button after adding a one-time code to the VRChat profile bio. The bot DMs the result. It then syncs roles in both directions:
 
 * **Discord role to VRChat group role**: map a Discord role to a VRChat group and role. The bot adds or removes the VRChat role when the Discord role changes. Add `true` to a mapping to also require the VRChat Verified 18+ badge.
 * **VRChat Verified 18+ badge to Discord role**: choose a Discord 18+ role with `setagerole`. The bot adds it when the linked VRChat account shows the **Verified 18+** badge and removes it when the badge is not shown. Age verification alone or a hidden badge does not count as 18+.

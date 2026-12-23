@@ -1246,7 +1246,11 @@ class VRChatGroupSync(commands.Cog):
                 "then run `link` again."
             )
             return
-        await ctx.send("I sent you a DM to link your VRChat account.")
+
+        try:
+            await ctx.message.delete()
+        except (discord.Forbidden, discord.HTTPException):
+            pass
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
