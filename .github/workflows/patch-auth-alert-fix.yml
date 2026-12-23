@@ -1,0 +1,22 @@
+name: Fix VRChat auth alert string
+
+on: push
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix newline escapes
+        run: python3 .github/patch_auth_alert_fix.py
+      - name: Commit and remove helper files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vrchatgroupsync/vrchatgroupsync.py
+          git rm .github/patch_auth_alert_fix.py .github/workflows/patch-auth-alert-fix.yml
+          git commit -m "Fix newline escapes in the VRChat session alert message"
+          git push
