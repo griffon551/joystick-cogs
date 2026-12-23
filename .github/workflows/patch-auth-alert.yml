@@ -1,0 +1,22 @@
+name: Patch VRChat auth alert
+
+on: push
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply auth alert patch
+        run: python3 .github/patch_auth_alert.py
+      - name: Commit and remove helper files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vrchatgroupsync/vrchatgroupsync.py vrchatgroupsync/README.md README.md
+          git rm .github/patch_auth_alert.py .github/workflows/patch-auth-alert.yml
+          git commit -m "DM the bot owner when the VRChat session expires during background role sync"
+          git push
