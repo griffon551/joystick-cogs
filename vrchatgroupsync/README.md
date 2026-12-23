@@ -111,11 +111,11 @@ VRChat shows 18+ to other users only when the user chooses to display the Verifi
 
 To set the Discord 18+ role, run `[p]vrchatsync setagerole @YourRole`. Run it with no role to turn this off. The bot needs **Manage Roles**, and its role must be above the 18+ role in Server Settings > Roles.
 
-When the linked VRChat account shows the Verified 18+ badge, the bot adds the Discord 18+ role to the member. When the badge is not shown, the bot removes the Discord role. This happens on link, `agecheck`, `sync`, and role updates.
+When the linked VRChat account shows the Verified 18+ badge, the bot adds the Discord 18+ role to the member. When the badge is not shown, the bot removes the Discord role. This happens on link, `agecheck`, and `sync`. The bot does not change the Discord 18+ role when a member's Discord roles change. This stops a loop with other bots or admins that also change roles.
 
 For an 18+-only VRChat mapping, the bot only adds the VRChat group role when the user has the Discord role **and** shows the 18+ badge. It removes the VRChat role when the badge is not shown.
 
-The badge status is saved on the link and refreshed on link, `sync`, `agecheck`, and role changes. Users can show or hide the badge in VRChat at any time, so run `agecheck` or `sync` to refresh it.
+The badge status is saved on the link and refreshed on link, `sync`, `agecheck`, and role changes. Users can show or hide the badge in VRChat at any time, so run `agecheck` or `sync` to refresh it and update the Discord 18+ role.
 
 ## Commands
 

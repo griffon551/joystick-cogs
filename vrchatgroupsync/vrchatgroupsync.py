@@ -548,6 +548,7 @@ class VRChatGroupSync(commands.Cog):
         *,
         mappings: Optional[List[Dict[str, Any]]] = None,
         reason: str = "sync",
+        manage_age_role: bool = True,
     ) -> Dict[str, Any]:
         """Bring managed VRChat group roles and the Discord 18+ role in line with the member's account."""
         result: Dict[str, Any] = {
@@ -596,7 +597,7 @@ class VRChatGroupSync(commands.Cog):
             is_18plus = bool(age.get("is_18plus")) if age else False
             age_known = bool(age)
 
-        if age_role_id:
+        if age_role_id and manage_age_role:
             await self._sync_discord_age_role(
                 member,
                 int(age_role_id),
@@ -1022,7 +1023,14 @@ class VRChatGroupSync(commands.Cog):
         if str(after.id) not in links:
             return
         try:
-            await self._sync_member(after, mappings=mappings, reason="role update")
+            # Role changes can come from other bots or admins. Do not let them
+            # change the Discord 18+ role, or the bots can fight in a loop.
+            await self._sync_member(
+                after,
+                mappings=mappings,
+                reason="role update",
+                manage_age_role=False,
+            )
         except VRChatAuthError as exc:
             log.warning("Skipped VRChat role sync for user %s: %s", after.id, exc)
             await self._notify_owner_auth_failure(exc)
