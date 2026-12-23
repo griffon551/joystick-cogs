@@ -60,6 +60,8 @@ If you run `setaccount` in a server, the bot sends the button to you in a DM and
 
 The password is stored in Redbot's config in plain text, like other Red secrets. Protect the bot's data folder. VRChat may expire the session later. Run `login` again when that happens.
 
+If the session expires during an automatic role sync, the bot DMs the bot owner. It sends at most one alert per hour. The alert says to run `login` again. After you sign in, run `vrchatsync sync` in each server to apply roles missed while the session was down. A new login resets the alert cooldown.
+
 ## Set up a server (server admins)
 
 1. Get the group and role IDs: `[p]vrchatsync grouproles <grp_id>`

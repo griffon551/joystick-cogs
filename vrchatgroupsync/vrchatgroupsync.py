@@ -18,6 +18,7 @@ API_BASE = "https://api.vrchat.cloud/api/1"
 USER_AGENT = "Redbot-VRChatGroupSync/1.0 (Discord bot)"
 CODE_PREFIX = "VRCSYNC-"
 PENDING_SECONDS = 900
+AUTH_ALERT_COOLDOWN_SECONDS = 3600
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -348,10 +349,12 @@ class VRChatGroupSync(commands.Cog):
             twofa_methods=[],
             links={},
             pending={},
+            auth_alert_last=0,
         )
         self.config.register_guild(mappings=[], log_channel_id=None, age_role_id=None)
         self.session: Optional[aiohttp.ClientSession] = None
         self.client: Optional[VRChatClient] = None
+        self._auth_alert_lock = asyncio.Lock()
         if not self.bot.intents.members:
             log.warning(
                 "Members intent is disabled; automatic VRChat role sync on member role changes will not work."
@@ -385,6 +388,62 @@ class VRChatGroupSync(commands.Cog):
     async def _persist_cookies(self) -> None:
         if self.client is not None:
             await self.config.cookies.set(dict(self.client.cookies))
+
+    async def _notify_owner_auth_failure(self, exc: Exception) -> None:
+        """DM the bot owners about an expired VRChat session, at most once per cooldown."""
+        async with self._auth_alert_lock:
+            now = time.time()
+            last = await self.config.auth_alert_last()
+            if now - float(last or 0) < AUTH_ALERT_COOLDOWN_SECONDS:
+                return
+            await self.config.auth_alert_last.set(now)
+
+            text = (
+                "VRChat role sync stopped because the service account is not logged in "
+                "or its session expired.
+"
+                f"Details: {exc}
+"
+                "Run `vrchatsync login` to sign in again. Then run `vrchatsync sync` in "
+                "each server to apply roles missed while the bot was offline."
+            )
+            owner_ids: Set[int] = set()
+            try:
+                app = await self.bot.application_info()
+                if app.team:
+                    for member in app.team.members:
+                        if not getattr(member, "bot", False):
+                            owner_ids.add(member.id)
+                elif app.owner:
+                    owner_ids.add(app.owner.id)
+            except (discord.Forbidden, discord.HTTPException, AttributeError):
+                pass
+            for owner_id in getattr(self.bot, "owner_ids", set()) or set():
+                owner_ids.add(int(owner_id))
+            if not owner_ids:
+                log.warning(
+                    "Could not find a bot owner to alert about the VRChat login failure."
+                )
+                return
+            for owner_id in owner_ids:
+                user = self.bot.get_user(owner_id)
+                if user is None:
+                    try:
+                        user = await self.bot.fetch_user(owner_id)
+                    except (discord.Forbidden, discord.HTTPException):
+                        log.warning(
+                            "Could not fetch bot owner %s for the VRChat login alert.",
+                            owner_id,
+                        )
+                        continue
+                try:
+                    await user.send(text)
+                except (discord.Forbidden, discord.HTTPException) as send_exc:
+                    log.warning(
+                        "Could not DM bot owner %s about the VRChat login failure: %s",
+                        owner_id,
+                        send_exc,
+                    )
 
     async def set_service_account(self, username: str, password: str) -> None:
         await self.config.service_username.set(username)
@@ -884,6 +943,7 @@ class VRChatGroupSync(commands.Cog):
             await self._sync_member(after, mappings=mappings, reason="role update")
         except VRChatAuthError as exc:
             log.warning("Skipped VRChat role sync for user %s: %s", after.id, exc)
+            await self._notify_owner_auth_failure(exc)
         except Exception:
             log.exception("Unexpected error during VRChat role sync for user %s", after.id)
 
@@ -987,6 +1047,7 @@ class VRChatGroupSync(commands.Cog):
             str(user.get("displayName") or user.get("id"))
         )
         await self.config.twofa_methods.set([])
+        await self.config.auth_alert_last.set(0)
         await self._persist_cookies()
         await ctx.send(
             f"Logged in to VRChat as **{user.get('displayName') or user.get('id')}**."
