@@ -400,10 +400,8 @@ class VRChatGroupSync(commands.Cog):
 
             text = (
                 "VRChat role sync stopped because the service account is not logged in "
-                "or its session expired.
-"
-                f"Details: {exc}
-"
+                "or its session expired.\n"
+                f"Details: {exc}\n"
                 "Run `vrchatsync login` to sign in again. Then run `vrchatsync sync` in "
                 "each server to apply roles missed while the bot was offline."
             )
