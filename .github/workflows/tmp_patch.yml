@@ -15,12 +15,12 @@ jobs:
           ref: main
       - name: Apply patch
         run: |
-          base64 -d .github/tmp_patch.b64 | gzip -dc > /tmp/change.patch
+          cat .github/tmp_patch_1.b64 .github/tmp_patch_2.b64 | base64 -d | gzip -dc > /tmp/change.patch
           git apply /tmp/change.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add README.md vrchatgroupsync/README.md vrchatgroupsync/vrchatgroupsync.py
           git commit -m "Stop the 18+ role update loop on Discord role changes"
-          git rm .github/tmp_patch.b64 .github/workflows/tmp_patch.yml
+          git rm .github/tmp_patch.b64 .github/tmp_patch_1.b64 .github/tmp_patch_2.b64 .github/workflows/tmp_patch.yml
           git commit -m "Remove temporary patch files"
           git push origin HEAD:main
