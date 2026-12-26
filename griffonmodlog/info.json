@@ -1,0 +1,13 @@
+{
+    "author": ["griffon551", "RePulsR", "TrustyJAID"],
+    "name": "GriffonModLog",
+    "short": "Server change logging with split log channels and named invite tracking.",
+    "description": "A rework of ExtendedModLog by RePulsR and TrustyJAID. Logs message edits and deletes, threads, members, roles, channels, voice, emojis, stickers, invites and commands. Message and thread logs can share one channel, and joins, leaves and invites can share another channel. Can create several permanent named invites per channel and shows the invite link, invite name, inviter and join duration on join and leave embeds.",
+    "end_user_data_statement": "This cog stores, per server, the time a member joined and the invite link and invite name used to join. This data is removed when the member leaves the server, or when the member asks for it to be deleted. It also stores the named invites created with the invites commands.",
+    "install_msg": "Thanks for installing GriffonModLog. Use `[p]gmodlog` to see commands, and read the README for setup.",
+    "min_bot_version": "3.5.0",
+    "min_python_version": [3, 10, 0],
+    "requirements": [],
+    "tags": ["mod", "logs", "modlogs", "invites"],
+    "type": "COG"
+}
